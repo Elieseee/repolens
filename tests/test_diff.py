@@ -53,9 +53,8 @@ class DiffTests(unittest.TestCase):
             self.assertEqual(changed, ["staged.py"])
 
     def test_get_changed_files_outside_git_raises(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            with self.assertRaises(RuntimeError):
-                get_changed_files(Path(tmp))
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(RuntimeError):
+            get_changed_files(Path(tmp))
 
 
 if __name__ == "__main__":
