@@ -71,9 +71,7 @@ class SecurityTests(unittest.TestCase):
         placeholder_uri = f'dsn = "{scheme}://user:your_example_pass@localhost/db"\n'
         self.assertEqual(scan_file_security(placeholder_uri, "db.py", "Python"), ())
 
-        jwt_tok = ".".join(
-            ["eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiIxMjM0NTY3OCJ9", "AbCdEfGhIjKlMnOp"]
-        )
+        jwt_tok = ".".join(["eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiIxMjM0NTY3OCJ9", "AbCdEfGhIjKlMnOp"])
         self.assertTrue(
             any(
                 f.rule_id == "SEC008"

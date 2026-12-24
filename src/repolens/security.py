@@ -114,9 +114,7 @@ _RULES: tuple[_Rule, ...] = (
         rule_id="SEC008",
         title="Hardcoded JWT Token",
         severity="HIGH",
-        pattern=re.compile(
-            r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"
-        ),
+        pattern=re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
         recommendation="Remove hardcoded JWTs and obtain short-lived tokens dynamically.",
         is_secret=True,
     ),

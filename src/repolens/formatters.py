@@ -69,8 +69,7 @@ def _format_security_section(result: ScanResult, color: bool) -> list[str]:
         sev_color = _RED if finding.severity in ("CRITICAL", "HIGH") else _YELLOW
         sev_badge = _style(f"[{finding.severity}]", sev_color, color)
         lines.append(
-            f"  {sev_badge} {finding.rule_id} {finding.title} "
-            f"({finding.file_path}:{finding.line})"
+            f"  {sev_badge} {finding.rule_id} {finding.title} ({finding.file_path}:{finding.line})"
         )
         lines.append("    " + _style(finding.snippet, _DIM, color))
     return lines
@@ -294,8 +293,7 @@ def format_baseline_diff(diff: BaselineDiff) -> str:
     """Format baseline regression comparison for terminal output."""
     sign = "+" if diff.score_delta >= 0 else ""
     lines = [
-        f"Baseline Score: {diff.baseline_score} -> {diff.current_score} "
-        f"({sign}{diff.score_delta})",
+        f"Baseline Score: {diff.baseline_score} -> {diff.current_score} ({sign}{diff.score_delta})",
         f"Findings:       +{len(diff.new_findings)} new, -{diff.resolved_findings} resolved",
         f"Hotspots:       +{len(diff.new_hotspots)} new/worse, -{diff.resolved_hotspots} resolved",
     ]
