@@ -76,6 +76,29 @@ class CliTests(unittest.TestCase):
                 self.assertEqual(main(["badge", str(root)]), 0)
             self.assertIn("img.shields.io", badge_buf.getvalue())
 
+    def test_v2_risk_clones_and_cycles_commands(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._create_sample_repo(root)
+            (root / "src" / "a.py").write_text("import b\n", encoding="utf-8")
+            (root / "src" / "b.py").write_text("import a\n", encoding="utf-8")
+
+            cyc_buf = io.StringIO()
+            with redirect_stdout(cyc_buf):
+                code = main(["cycles", str(root), "--fail-on-cycles"])
+            self.assertEqual(code, 1)
+            self.assertIn("CYCLE", cyc_buf.getvalue())
+
+            clone_buf = io.StringIO()
+            with redirect_stdout(clone_buf):
+                self.assertEqual(main(["clones", str(root), "--format", "json"]), 0)
+            self.assertIn("duplication_pct", clone_buf.getvalue())
+
+            risk_buf = io.StringIO()
+            with redirect_stdout(risk_buf):
+                self.assertEqual(main(["risk", str(root), "--format", "json"]), 0)
+            self.assertIn("git_available", risk_buf.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

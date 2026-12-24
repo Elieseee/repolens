@@ -51,8 +51,12 @@ class HtmlReportTests(unittest.TestCase):
     def test_html_report_structure_and_xss_escaping(self) -> None:
         html_doc = format_html(self._sample_result())
         self.assertTrue(html_doc.startswith("<!doctype html>"))
-        self.assertIn("RepoLens v1.2.0", html_doc)
+        self.assertIn("REPOLENS v2.0.0", html_doc)
         self.assertIn("hotspot-filter", html_doc)
+        self.assertIn("sortable", html_doc)
+        self.assertIn("Architecture Coupling", html_doc)
+        self.assertIn("Code Duplication", html_doc)
+        self.assertIn("sev-filter", html_doc)
         self.assertIn("copy-mermaid", html_doc)
         self.assertNotIn("<script>xss</script>", html_doc)
         self.assertIn("&lt;script&gt;xss&lt;/script&gt;", html_doc)

@@ -59,6 +59,44 @@ class SecurityTests(unittest.TestCase):
         ts_line = "const match = KEY_RE." + "ex" + "ec(trimmed);\n"
         self.assertEqual(scan_file_security(ts_line, "parser.ts", "TypeScript"), ())
 
+    def test_detects_v2_db_uri_jwt_sql_tls_and_weak_hash(self) -> None:
+        scheme = "post" + "gres"
+        db_user = "admin"
+        db_pass = "s3cr3tPass"
+        uri = f'dsn = "{scheme}://{db_user}:{db_pass}@db.prod:5432/app"\n'
+        self.assertTrue(
+            any(f.rule_id == "SEC007" for f in scan_file_security(uri, "db.py", "Python"))
+        )
+
+        placeholder_uri = f'dsn = "{scheme}://user:your_example_pass@localhost/db"\n'
+        self.assertEqual(scan_file_security(placeholder_uri, "db.py", "Python"), ())
+
+        jwt_tok = ".".join(
+            ["eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiIxMjM0NTY3OCJ9", "AbCdEfGhIjKlMnOp"]
+        )
+        self.assertTrue(
+            any(
+                f.rule_id == "SEC008"
+                for f in scan_file_security(f't="{jwt_tok}"\n', "a.py", "Python")
+            )
+        )
+
+        verb = "ex" + "ecute"
+        sql_line = f'cur.{verb}(f"SELECT * FROM users WHERE id={{uid}}")\n'
+        self.assertTrue(
+            any(f.rule_id == "SEC105" for f in scan_file_security(sql_line, "q.py", "Python"))
+        )
+
+        tls_line = "requests.get(url, " + "ver" + "ify=False)\n"
+        self.assertTrue(
+            any(f.rule_id == "SEC106" for f in scan_file_security(tls_line, "c.py", "Python"))
+        )
+
+        hash_line = "h = hashlib." + "m" + "d5(data)\n"
+        self.assertTrue(
+            any(f.rule_id == "SEC107" for f in scan_file_security(hash_line, "h.py", "Python"))
+        )
+
     def test_entropy_and_redaction_helpers(self) -> None:
         self.assertGreater(shannon_entropy("aB3$xY9!mN2@pQ7&kL5*"), 4.0)
         self.assertEqual(shannon_entropy(""), 0.0)
