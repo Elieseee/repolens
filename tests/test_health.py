@@ -25,7 +25,9 @@ class HealthTests(unittest.TestCase):
     def test_perfect_repository_scores_a_plus(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "README.md").write_text("# Project\n" + "Detailed docs. " * 40, encoding="utf-8")
+            (root / "README.md").write_text(
+                "# Project\n" + "Detailed docs. " * 40, encoding="utf-8"
+            )
             files = [
                 self._make_file("README.md", 20),
                 self._make_file("LICENSE", 20),

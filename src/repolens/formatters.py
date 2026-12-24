@@ -90,7 +90,8 @@ def format_terminal(result: ScanResult, color: bool = True) -> str:
             cc_label = f"CC={fn.cyclomatic_complexity:<2}"
             cc_styled = _style(cc_label, _RED if fn.cyclomatic_complexity > 15 else _CYAN, c)
             out.append(
-                f"  {cc_styled} | {fn.line_count:>3} lines | {fn.file_path}:{fn.lineno} -> {fn.name}"
+                f"  {cc_styled} | {fn.line_count:>3} lines | "
+                f"{fn.file_path}:{fn.lineno} -> {fn.name}"
             )
 
     out.append("")

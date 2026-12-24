@@ -9,7 +9,13 @@ from pathlib import Path
 
 from repolens.complexity import analyze_polyglot_file, analyze_python_file, build_dependency_graph
 from repolens.health import evaluate_health
-from repolens.models import FileMetrics, FunctionMetric, LanguageSummary, ScanResult, SecurityFinding
+from repolens.models import (
+    FileMetrics,
+    FunctionMetric,
+    LanguageSummary,
+    ScanResult,
+    SecurityFinding,
+)
 from repolens.security import scan_file_security
 
 DEFAULT_IGNORED_DIRS: frozenset[str] = frozenset(
