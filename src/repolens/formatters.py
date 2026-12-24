@@ -48,7 +48,7 @@ def format_terminal(result: ScanResult, color: bool = True) -> str:
     """Format an executive repository report suitable for any terminal."""
     c = _use_color(color)
     out: list[str] = []
-    title = "RepoLens v1.0.0 -- Repository Intelligence Report"
+    title = "RepoLens v1.2.0 -- Repository Intelligence Report"
     out.append(_style(title, _BOLD + _CYAN, c))
     out.append("=" * len(title))
 
@@ -240,7 +240,7 @@ def format_sarif(result: ScanResult) -> str:
                 "tool": {
                     "driver": {
                         "name": "RepoLens",
-                        "version": "1.0.0",
+                        "version": "1.2.0",
                         "informationUri": "https://github.com/Elieseee/repolens",
                         "rules": rules,
                     }
