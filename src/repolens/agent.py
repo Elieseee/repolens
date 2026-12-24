@@ -6,6 +6,7 @@ import json
 import os
 import urllib.error
 import urllib.request
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -153,7 +154,7 @@ def build_agent_context(result: ScanResult, task: str, max_chars: int = 24000) -
     )
 
 
-def resolve_provider(requested: str, env: dict[str, str] | None = None) -> str:
+def resolve_provider(requested: str, env: Mapping[str, str] | None = None) -> str:
     """Resolve the active LLM provider from flag and environment variables."""
     source = os.environ if env is None else env
     choice = requested.lower()
@@ -194,7 +195,7 @@ def invoke_provider(
     prompt: AgentPrompt,
     provider: str,
     model: str | None = None,
-    env: dict[str, str] | None = None,
+    env: Mapping[str, str] | None = None,
 ) -> str:
     """Invoke the selected LLM provider using Python's standard HTTP stack."""
     source = os.environ if env is None else env
