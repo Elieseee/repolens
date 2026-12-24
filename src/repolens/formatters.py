@@ -7,7 +7,14 @@ import os
 from typing import Any
 from urllib.parse import quote
 
-from repolens.models import ScanResult
+from repolens import __version__
+from repolens.models import (
+    BaselineDiff,
+    CouplingReport,
+    DuplicationReport,
+    RiskReport,
+    ScanResult,
+)
 from repolens.security import get_rule_catalog
 
 _RESET = "\033[0m"
@@ -44,11 +51,36 @@ def _score_color(score: int) -> str:
     return _RED
 
 
+def _format_metrics_line(result: ScanResult) -> str | None:
+    parts: list[str] = []
+    if result.coupling is not None:
+        parts.append(f"Cycles: {len(result.coupling.cycles)}")
+    if result.duplication is not None:
+        parts.append(f"Duplication: {result.duplication.duplication_pct:.1f}%")
+    return "Metrics:    " + " | ".join(parts) if parts else None
+
+
+def _format_security_section(result: ScanResult, color: bool) -> list[str]:
+    lines = ["", _style("Security Findings", _BOLD, color)]
+    if not result.security_findings:
+        lines.append("  " + _style("[PASS] 0 secrets or dangerous sinks detected.", _GREEN, color))
+        return lines
+    for finding in result.security_findings:
+        sev_color = _RED if finding.severity in ("CRITICAL", "HIGH") else _YELLOW
+        sev_badge = _style(f"[{finding.severity}]", sev_color, color)
+        lines.append(
+            f"  {sev_badge} {finding.rule_id} {finding.title} "
+            f"({finding.file_path}:{finding.line})"
+        )
+        lines.append("    " + _style(finding.snippet, _DIM, color))
+    return lines
+
+
 def format_terminal(result: ScanResult, color: bool = True) -> str:
     """Format an executive repository report suitable for any terminal."""
     c = _use_color(color)
     out: list[str] = []
-    title = "RepoLens v1.2.0 -- Repository Intelligence Report"
+    title = f"RepoLens v{__version__} -- Repository Intelligence Report"
     out.append(_style(title, _BOLD + _CYAN, c))
     out.append("=" * len(title))
 
@@ -59,9 +91,11 @@ def format_terminal(result: ScanResult, color: bool = True) -> str:
         f"Files:      {result.total_files:,} | Code: {result.total_code_lines:,} | "
         f"Comments: {result.total_comment_lines:,} | Blank: {result.total_blank_lines:,}"
     )
+    metrics_line = _format_metrics_line(result)
+    if metrics_line is not None:
+        out.append(metrics_line)
 
-    out.append("")
-    out.append(_style("Languages", _BOLD, c))
+    out.extend(["", _style("Languages", _BOLD, c)])
     for lang in result.languages[:8]:
         bar = _progress_bar(lang.percentage)
         out.append(
@@ -69,23 +103,21 @@ def format_terminal(result: ScanResult, color: bool = True) -> str:
             f"({lang.files} files, {lang.code_lines:,} LOC)"
         )
 
-    out.append("")
-    out.append(_style("Health Checks", _BOLD, c))
+    out.extend(["", _style("Health Checks", _BOLD, c)])
     for check in result.health.checks:
         if check.passed and check.score >= check.max_score:
             badge = _style("[PASS]", _GREEN, c)
-        elif check.score > 0:
-            badge = _style("[WARN]", _YELLOW, c)
         else:
-            badge = _style("[FAIL]", _RED, c)
+            label = "[WARN]" if check.score > 0 else "[FAIL]"
+            tone = _YELLOW if check.score > 0 else _RED
+            badge = _style(label, tone, c)
         out.append(
             f"  {badge} {check.category:<18} {check.score:4.1f}/{check.max_score:<4.0f} "
             f"{check.detail}"
         )
 
     if result.hotspots:
-        out.append("")
-        out.append(_style("Top Complexity Hotspots", _BOLD, c))
+        out.extend(["", _style("Top Complexity Hotspots", _BOLD, c)])
         for fn in result.hotspots[:8]:
             cc_label = f"CC={fn.cyclomatic_complexity:<2}"
             cc_styled = _style(cc_label, _RED if fn.cyclomatic_complexity > 15 else _CYAN, c)
@@ -94,25 +126,10 @@ def format_terminal(result: ScanResult, color: bool = True) -> str:
                 f"{fn.file_path}:{fn.lineno} -> {fn.name}"
             )
 
-    out.append("")
-    out.append(_style("Security Findings", _BOLD, c))
-    if not result.security_findings:
-        out.append("  " + _style("[PASS] 0 secrets or dangerous sinks detected.", _GREEN, c))
-    else:
-        for finding in result.security_findings:
-            sev_color = _RED if finding.severity in ("CRITICAL", "HIGH") else _YELLOW
-            sev_badge = _style(f"[{finding.severity}]", sev_color, c)
-            out.append(
-                f"  {sev_badge} {finding.rule_id} {finding.title} "
-                f"({finding.file_path}:{finding.line})"
-            )
-            out.append("    " + _style(finding.snippet, _DIM, c))
-
+    out.extend(_format_security_section(result, c))
     if result.health.recommendations:
-        out.append("")
-        out.append(_style("Recommendations", _BOLD, c))
-        for rec in result.health.recommendations:
-            out.append(f"  - {rec}")
+        out.extend(["", _style("Recommendations", _BOLD, c)])
+        out.extend(f"  - {rec}" for rec in result.health.recommendations)
 
     return "\n".join(out) + "\n"
 
@@ -240,7 +257,7 @@ def format_sarif(result: ScanResult) -> str:
                 "tool": {
                     "driver": {
                         "name": "RepoLens",
-                        "version": "1.2.0",
+                        "version": __version__,
                         "informationUri": "https://github.com/Elieseee/repolens",
                         "rules": rules,
                     }
@@ -271,3 +288,109 @@ def format_badge(result: ScanResult) -> str:
     label = quote("repolens")
     message = quote(f"{score}/100 ({result.health.grade})")
     return f"![RepoLens Health](https://img.shields.io/badge/{label}-{message}-{color})"
+
+
+def format_baseline_diff(diff: BaselineDiff) -> str:
+    """Format baseline regression comparison for terminal output."""
+    sign = "+" if diff.score_delta >= 0 else ""
+    lines = [
+        f"Baseline Score: {diff.baseline_score} -> {diff.current_score} "
+        f"({sign}{diff.score_delta})",
+        f"Findings:       +{len(diff.new_findings)} new, -{diff.resolved_findings} resolved",
+        f"Hotspots:       +{len(diff.new_hotspots)} new/worse, -{diff.resolved_hotspots} resolved",
+    ]
+    for finding in diff.new_findings:
+        lines.append(
+            f"  [NEW {finding.severity}] {finding.rule_id} "
+            f"{finding.file_path}:{finding.line} - {finding.title}"
+        )
+    for fn in diff.new_hotspots:
+        lines.append(
+            f"  [HOTSPOT] {fn.file_path}:{fn.lineno} {fn.name} (CC={fn.cyclomatic_complexity})"
+        )
+    status = "REGRESSION DETECTED" if diff.has_regressions else "PASS (no regressions)"
+    lines.append(f"Status:         {status}")
+    return "\n".join(lines) + "\n"
+
+
+def format_risk_report(report: RiskReport, fmt: str = "terminal") -> str:
+    """Format Git churn x complexity risk matrix."""
+    if fmt == "json":
+        return json.dumps(report.to_dict(), indent=2) + "\n"
+    if not report.git_available:
+        return "Git history unavailable for churn risk analysis.\n"
+    if fmt == "markdown":
+        lines = [
+            f"# Risk Matrix (Last {report.days} Days)",
+            "",
+            "| Risk | Commits | Churn | Max CC | File |",
+            "|---:|---:|---:|---:|---|",
+        ]
+        for r in report.files:
+            lines.append(
+                f"| {r.risk_score:.1f} | {r.commits} | {r.lines_changed} | "
+                f"{r.max_cc} | `{r.path}` |"
+            )
+        return "\n".join(lines) + "\n"
+    lines = [f"RepoLens Risk Matrix (last {report.days} days)"]
+    lines.append("-" * 64)
+    if not report.files:
+        lines.append("No Git churn recorded in the requested window.")
+    for r in report.files:
+        lines.append(
+            f"  risk={r.risk_score:6.1f} | commits={r.commits:>3} | "
+            f"churn={r.lines_changed:>4} | maxCC={r.max_cc:>2} | {r.path}"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def format_clones_report(report: DuplicationReport, fmt: str = "terminal") -> str:
+    """Format code duplication report."""
+    if fmt == "json":
+        return json.dumps(report.to_dict(), indent=2) + "\n"
+    if fmt == "markdown":
+        lines = [
+            "# Code Duplication Report",
+            "",
+            f"- **Duplication:** `{report.duplication_pct:.2f}%` "
+            f"({report.duplicated_lines} lines across {len(report.blocks)} block(s))",
+        ]
+        for b in report.blocks:
+            lines.append(
+                f"- `{b.file_a}:{b.line_a}` <-> `{b.file_b}:{b.line_b}` ({b.line_count} lines)"
+            )
+        return "\n".join(lines) + "\n"
+    lines = [
+        f"Code Duplication: {report.duplication_pct:.2f}% "
+        f"({report.duplicated_lines} lines, {len(report.blocks)} block(s))"
+    ]
+    for b in report.blocks:
+        lines.append(f"  {b.line_count:>3} lines | {b.file_a}:{b.line_a} <-> {b.file_b}:{b.line_b}")
+    return "\n".join(lines) + "\n"
+
+
+def format_cycles_report(report: CouplingReport, fmt: str = "terminal") -> str:
+    """Format circular dependency and module coupling report."""
+    if fmt == "json":
+        return json.dumps(report.to_dict(), indent=2) + "\n"
+    if fmt == "markdown":
+        lines = [
+            "# Coupling & Circular Dependencies",
+            "",
+            f"- **Cycles:** `{len(report.cycles)}`",
+            f"- **Max Fan-In / Fan-Out:** `{report.max_fan_in}` / `{report.max_fan_out}`",
+        ]
+        for cycle in report.cycles:
+            lines.append("- " + " -> ".join(f"`{c}`" for c in (*cycle, cycle[0])))
+        return "\n".join(lines) + "\n"
+    lines = [
+        f"Coupling Report: {len(report.cycles)} cycle(s) | "
+        f"max fan-in={report.max_fan_in}, max fan-out={report.max_fan_out}"
+    ]
+    for cycle in report.cycles:
+        lines.append("  [CYCLE] " + " -> ".join((*cycle, cycle[0])))
+    for mod in report.modules[:10]:
+        lines.append(
+            f"  in={mod.fan_in:>2} out={mod.fan_out:>2} I={mod.instability:.2f} | {mod.path}"
+        )
+    return "\n".join(lines) + "\n"

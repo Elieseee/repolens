@@ -6,6 +6,7 @@ import html
 import math
 from pathlib import Path
 
+from repolens import __version__
 from repolens.diagram import generate_mermaid
 from repolens.models import ScanResult
 
@@ -21,7 +22,7 @@ _STYLE = """
 body{
   background:var(--bg);color:var(--text);font-family:var(--sans);line-height:1.5;padding:28px 20px
 }
-.container{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+.container{max-width:1200px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
 .hero{
   display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:24px;
   padding:26px 28px;border-radius:14px;background:var(--surface);border:1px solid var(--border);
@@ -36,7 +37,7 @@ h1{font-size:28px;font-weight:800;letter-spacing:-.02em}
 .ring-meta{display:flex;flex-direction:column;gap:2px}
 .grade{font-family:var(--mono);font-size:28px;font-weight:800}
 .grade-label{font-size:12px;color:var(--muted)}
-.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}
 .kpi{
   padding:16px 18px;border-radius:12px;background:var(--surface);border:1px solid var(--border)
 }
@@ -44,11 +45,11 @@ h1{font-size:28px;font-weight:800;letter-spacing:-.02em}
 .kpi-v{font-family:var(--mono);font-size:24px;font-weight:700;margin-top:4px}
 .card{
   padding:20px 22px;border-radius:12px;background:var(--surface);border:1px solid var(--border);
-  display:flex;flex-direction:column;gap:14px
+  display:flex;flex-direction:column;gap:14px;min-width:0
 }
 .card-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
 h2{font-size:15px;font-weight:700;letter-spacing:-.01em}
-.checks-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.checks-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}
 .check-item{
   padding:12px 14px;border-radius:10px;background:var(--bg);border:1px solid var(--border);
   display:flex;flex-direction:column;gap:7px
@@ -63,22 +64,25 @@ h2{font-size:15px;font-weight:700;letter-spacing:-.01em}
 .pill-fail{background:rgba(244,63,94,.16);color:var(--red)}
 .track{height:6px;border-radius:999px;background:#1e293b;overflow:hidden}
 .fill{height:100%;border-radius:999px}
-.detail{font-size:12px;color:var(--muted)}
 .lang-list{display:flex;flex-direction:column;gap:10px}
 .lang-row{
-  display:grid;grid-template-columns:130px 1fr 120px;align-items:center;gap:12px;font-size:12.5px
+  display:grid;grid-template-columns:130px 1fr 130px;align-items:center;gap:12px;font-size:12.5px
 }
 .lang-stats{font-family:var(--mono);font-size:11.5px;color:var(--muted);text-align:right}
+.detail{font-size:12px;color:var(--muted)}
 .search-input{
   background:var(--bg);border:1px solid var(--border);color:var(--text);
   padding:6px 11px;border-radius:8px;font-size:12.5px;width:240px;outline:none
 }
 .search-input:focus{border-color:var(--cyan)}
+.table-wrap{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:12.5px}
 th{
   text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.05em;
   color:var(--dim);padding:9px 10px;border-bottom:1px solid var(--border)
 }
+th.sortable{cursor:pointer;user-select:none}
+th.sortable:hover{color:var(--cyan)}
 td{padding:9px 10px;border-bottom:1px solid rgba(30,41,59,.65);vertical-align:top}
 td code{font-family:var(--mono);font-size:12px;color:#e2e8f0}
 .num{font-family:var(--mono);text-align:right}
@@ -87,41 +91,74 @@ pre{
   background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:14px;
   font-family:var(--mono);font-size:11.5px;color:#cbd5e1;overflow-x:auto;max-height:360px
 }
-.copy-btn{
+.copy-btn,.filter-btn{
   background:var(--surface2);border:1px solid var(--border);color:var(--cyan);
-  padding:5px 11px;border-radius:7px;font-size:12px;font-weight:600;cursor:pointer
+  padding:5px 11px;border-radius:7px;font-size:11.5px;font-weight:600;cursor:pointer
 }
-.copy-btn:hover{border-color:var(--cyan)}
+.filter-group{display:flex;gap:6px;flex-wrap:wrap}
+.filter-btn.active{background:rgba(34,211,238,.18);border-color:var(--cyan)}
 .pass-box{
   padding:14px 16px;border-radius:10px;background:rgba(52,211,153,.1);
   border:1px solid rgba(52,211,153,.35);color:var(--green);font-size:13px;font-weight:600
 }
+.warn-box{
+  padding:12px 14px;border-radius:10px;background:rgba(244,63,94,.12);
+  border:1px solid rgba(244,63,94,.35);color:var(--red);font-size:12.5px
+}
 .footer{text-align:center;font-size:12px;color:var(--dim);padding:8px 0 18px}
 @media(max-width:860px){
-  .two-col{grid-template-columns:1fr}.lang-row{grid-template-columns:100px 1fr 90px}
+  .two-col{grid-template-columns:1fr}.lang-row{grid-template-columns:100px 1fr 100px}
 }
 """
 
 _SCRIPT = """
 (function(){
   var filter = document.getElementById("hotspot-filter");
-  var rows = document.querySelectorAll(".hotspot-row");
-  if (filter) {
+  var tbody = document.getElementById("hotspot-body");
+  if (filter && tbody) {
     filter.addEventListener("input", function(){
       var q = filter.value.toLowerCase();
-      rows.forEach(function(r){
-        var text = (r.getAttribute("data-search") || "").toLowerCase();
-        r.style.display = text.indexOf(q) !== -1 ? "" : "none";
+      tbody.querySelectorAll(".hotspot-row").forEach(function(r){
+        var t = (r.getAttribute("data-search") || "").toLowerCase();
+        r.style.display = t.indexOf(q) !== -1 ? "" : "none";
       });
     });
   }
-  var btn = document.getElementById("copy-mermaid");
-  var src = document.getElementById("mermaid-code");
-  if (btn && src && navigator.clipboard) {
+  document.querySelectorAll("th.sortable").forEach(function(th){
+    var asc = false;
+    th.addEventListener("click", function(){
+      if (!tbody) return;
+      asc = !asc;
+      var key = th.getAttribute("data-sort") || "cc";
+      var rows = Array.prototype.slice.call(tbody.querySelectorAll(".hotspot-row"));
+      rows.sort(function(a, b){
+        var va = Number(a.getAttribute("data-" + key) || "0");
+        var vb = Number(b.getAttribute("data-" + key) || "0");
+        return asc ? va - vb : vb - va;
+      });
+      rows.forEach(function(r){ tbody.appendChild(r); });
+    });
+  });
+  document.querySelectorAll(".sev-filter").forEach(function(btn){
     btn.addEventListener("click", function(){
+      var sev = btn.getAttribute("data-sev") || "ALL";
+      document.querySelectorAll(".sev-filter").forEach(function(b){
+        b.classList.remove("active");
+      });
+      btn.classList.add("active");
+      document.querySelectorAll(".sec-row").forEach(function(r){
+        var rs = r.getAttribute("data-sev") || "";
+        r.style.display = (sev === "ALL" || rs === sev) ? "" : "none";
+      });
+    });
+  });
+  var copyBtn = document.getElementById("copy-mermaid");
+  var src = document.getElementById("mermaid-code");
+  if (copyBtn && src && navigator.clipboard) {
+    copyBtn.addEventListener("click", function(){
       navigator.clipboard.writeText(src.textContent || "").then(function(){
-        btn.textContent = "Copied";
-        setTimeout(function(){ btn.textContent = "Copy Mermaid"; }, 1600);
+        copyBtn.textContent = "Copied";
+        setTimeout(function(){ copyBtn.textContent = "Copy Mermaid"; }, 1600);
       });
     });
   }
@@ -179,8 +216,7 @@ def _render_checks(result: ScanResult) -> str:
             f'<span class="pill {pill[0]}">{pill[1]} {c.score:.1f}/{c.max_score:.0f}</span></div>'
             f'<div class="track"><div class="fill" style="width:{pct:.1f}%;'
             f'background:{bar_color}"></div></div>'
-            f'<div class="detail">{_esc(c.detail)}</div>'
-            "</div>"
+            f'<div class="detail">{_esc(c.detail)}</div></div>'
         )
     return "".join(items)
 
@@ -209,44 +245,77 @@ def _render_hotspots(result: ScanResult) -> str:
         search = _esc(f"{fn.name} {fn.file_path}")
         badge_cls = "pill-fail" if fn.cyclomatic_complexity > 15 else "pill-pass"
         rows.append(
-            f'<tr class="hotspot-row" data-search="{search}">'
+            f'<tr class="hotspot-row" data-search="{search}" '
+            f'data-cc="{fn.cyclomatic_complexity}" data-lines="{fn.line_count}" '
+            f'data-nesting="{fn.max_nesting}">'
             f"<td><code>{_esc(fn.name)}</code></td>"
             f"<td><code>{_esc(fn.file_path)}:{fn.lineno}</code></td>"
             f'<td class="num"><span class="pill {badge_cls}">'
             f"CC={fn.cyclomatic_complexity}</span></td>"
             f'<td class="num">{fn.line_count}</td>'
-            f'<td class="num">{fn.max_nesting}</td>'
-            "</tr>"
+            f'<td class="num">{fn.max_nesting}</td></tr>'
         )
     return (
-        "<table><thead><tr><th>Function</th><th>Location</th>"
-        '<th style="text-align:right">Complexity</th>'
-        '<th style="text-align:right">Lines</th>'
-        '<th style="text-align:right">Nesting</th></tr></thead>'
-        f"<tbody>{''.join(rows)}</tbody></table>"
+        '<div class="table-wrap"><table><thead><tr><th>Function</th><th>Location</th>'
+        '<th class="sortable num" data-sort="cc">Complexity ↕</th>'
+        '<th class="sortable num" data-sort="lines">Lines ↕</th>'
+        '<th class="sortable num" data-sort="nesting">Nesting ↕</th></tr></thead>'
+        f'<tbody id="hotspot-body">{"".join(rows)}</tbody></table></div>'
     )
 
 
 def _render_security(result: ScanResult) -> str:
     if not result.security_findings:
         return '<div class="pass-box">0 secrets or dangerous code sinks detected.</div>'
+    buttons = "".join(
+        f'<button class="filter-btn sev-filter{" active" if s == "ALL" else ""}" '
+        f'data-sev="{s}" type="button">{s}</button>'
+        for s in ("ALL", "CRITICAL", "HIGH", "MEDIUM")
+    )
     rows: list[str] = []
     for f in result.security_findings:
         pill = "pill-fail" if f.severity in ("CRITICAL", "HIGH") else "pill-warn"
         rows.append(
-            "<tr>"
+            f'<tr class="sec-row" data-sev="{_esc(f.severity)}">'
             f'<td><span class="pill {pill}">{_esc(f.severity)}</span></td>'
             f"<td><code>{_esc(f.rule_id)}</code></td>"
             f"<td><code>{_esc(f.file_path)}:{f.line}</code></td>"
-            f"<td>{_esc(f.title)}</td>"
-            f"<td><code>{_esc(f.snippet)}</code></td>"
-            "</tr>"
+            f"<td>{_esc(f.title)}</td><td><code>{_esc(f.snippet)}</code></td></tr>"
         )
     return (
-        "<table><thead><tr><th>Severity</th><th>Rule</th><th>Location</th>"
+        f'<div class="filter-group">{buttons}</div>'
+        '<div class="table-wrap"><table><thead><tr><th>Severity</th><th>Rule</th><th>Location</th>'
         "<th>Title</th><th>Snippet (Redacted)</th></tr></thead>"
-        f"<tbody>{''.join(rows)}</tbody></table>"
+        f"<tbody>{''.join(rows)}</tbody></table></div>"
     )
+
+
+def _render_coupling(result: ScanResult) -> str:
+    if result.coupling is None:
+        return '<p class="detail">Coupling analysis disabled.</p>'
+    report = result.coupling
+    if not report.cycles:
+        banner = '<div class="pass-box">0 circular dependencies detected.</div>'
+    else:
+        cycle_items = "".join(
+            f"<div><code>{_esc(' -> '.join((*c, c[0])))}</code></div>" for c in report.cycles[:5]
+        )
+        banner = f'<div class="warn-box"><strong>{len(report.cycles)} cycle(s):</strong>'
+        banner += f"{cycle_items}</div>"
+    rows = "".join(
+        f"<tr><td><code>{_esc(m.path)}</code></td>"
+        f'<td class="num">{m.fan_in}</td><td class="num">{m.fan_out}</td>'
+        f'<td class="num">{m.instability:.2f}</td></tr>'
+        for m in report.modules[:8]
+    )
+    table = (
+        '<div class="table-wrap"><table><thead><tr><th>Module</th>'
+        '<th class="num">Fan-In</th><th class="num">Fan-Out</th>'
+        f'<th class="num">Instability</th></tr></thead><tbody>{rows}</tbody></table></div>'
+        if rows
+        else ""
+    )
+    return f"{banner}{table}"
 
 
 def format_html(result: ScanResult) -> str:
@@ -255,6 +324,9 @@ def format_html(result: ScanResult) -> str:
     mermaid = _esc(generate_mermaid(result))
     tree = _esc(result.tree)
     sec_color = "#34d399" if not result.security_findings else "#f43f5e"
+    dup_pct = result.duplication.duplication_pct if result.duplication is not None else 0.0
+    cycles_count = len(result.coupling.cycles) if result.coupling is not None else 0
+    cyc_color = "#34d399" if cycles_count == 0 else "#f43f5e"
 
     return (
         "<!doctype html>\n"
@@ -263,7 +335,7 @@ def format_html(result: ScanResult) -> str:
         f"<title>RepoLens Audit — {repo_name}</title>"
         f'<style>{_STYLE}</style></head><body><main class="container">'
         '<header class="hero">'
-        f'<div><div class="eyebrow">RepoLens v1.2.0 · Static Intelligence Report</div>'
+        f'<div><div class="eyebrow">REPOLENS v{__version__} · STATIC ANALYSIS DASHBOARD</div>'
         f"<h1>{repo_name}</h1>"
         f'<p class="subtitle">{result.total_files:,} files analyzed · '
         f"{result.total_code_lines:,} code lines · "
@@ -277,8 +349,10 @@ def format_html(result: ScanResult) -> str:
         f'<div class="kpi-v">{result.total_code_lines:,}</div></div>'
         f'<div class="kpi"><div class="kpi-k">Security Findings</div>'
         f'<div class="kpi-v" style="color:{sec_color}">{len(result.security_findings)}</div></div>'
-        f'<div class="kpi"><div class="kpi-k">Internal Dependencies</div>'
-        f'<div class="kpi-v">{len(result.dependencies)}</div></div>'
+        f'<div class="kpi"><div class="kpi-k">Circular Deps</div>'
+        f'<div class="kpi-v" style="color:{cyc_color}">{cycles_count}</div></div>'
+        f'<div class="kpi"><div class="kpi-k">Code Duplication</div>'
+        f'<div class="kpi-v">{dup_pct:.1f}%</div></div>'
         "</section>"
         '<section class="card"><h2>Engineering Health Checks</h2>'
         f'<div class="checks-grid">{_render_checks(result)}</div></section>'
@@ -288,15 +362,16 @@ def format_html(result: ScanResult) -> str:
         '<input id="hotspot-filter" class="search-input" type="search" '
         'placeholder="Filter function or file..." aria-label="Filter complexity hotspots"/>'
         f"</div>{_render_hotspots(result)}</section>"
+        '<section class="card"><h2>Architecture Coupling &amp; Cycles</h2>'
+        f"{_render_coupling(result)}</section>"
         f'<section class="card"><h2>Security Posture</h2>{_render_security(result)}</section>'
         '<section class="two-col">'
         '<div class="card"><div class="card-head"><h2>Architecture Graph (Mermaid)</h2>'
         '<button id="copy-mermaid" class="copy-btn" type="button">Copy Mermaid</button></div>'
         f'<pre id="mermaid-code">{mermaid}</pre></div>'
-        '<div class="card"><h2>Repository Layout</h2>'
-        f"<pre>{tree}</pre></div>"
+        f'<div class="card"><h2>Repository Layout</h2><pre>{tree}</pre></div>'
         "</section>"
-        '<footer class="footer">Generated deterministically by RepoLens v1.2.0 '
+        f'<footer class="footer">Generated deterministically by RepoLens v{__version__} '
         "· Zero external assets or CDNs</footer>"
         f"</main><script>{_SCRIPT}</script></body></html>\n"
     )

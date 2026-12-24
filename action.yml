@@ -1,0 +1,114 @@
+name: "RepoLens Code Audit"
+description: "Zero-dependency static analysis, security scanning, coupling/cycle detection, SARIF 2.1.0 & interactive HTML audit dashboard."
+branding:
+  icon: "shield"
+  color: "green"
+
+inputs:
+  path:
+    description: "Repository path to analyze"
+    required: false
+    default: "."
+  python-version:
+    description: "Python version to use"
+    required: false
+    default: "3.12"
+  fail-under:
+    description: "Minimum health score threshold (0-100)"
+    required: false
+    default: ""
+  fail-on-secrets:
+    description: "Fail the workflow if any security finding is detected"
+    required: false
+    default: "false"
+  fail-on-cycles:
+    description: "Fail the workflow if circular imports are detected"
+    required: false
+    default: "false"
+  baseline:
+    description: "Optional baseline JSON path for regression gating"
+    required: false
+    default: ""
+  sarif-file:
+    description: "Optional output path for SARIF 2.1.0 report"
+    required: false
+    default: ""
+  html-file:
+    description: "Optional output path for interactive HTML dashboard"
+    required: false
+    default: ""
+  summary:
+    description: "Append Markdown audit summary to GITHUB_STEP_SUMMARY"
+    required: false
+    default: "true"
+
+outputs:
+  score:
+    description: "Computed 0-100 repository health score"
+    value: ${{ steps.run-repolens.outputs.score }}
+  grade:
+    description: "Computed letter grade (A+ to F)"
+    value: ${{ steps.run-repolens.outputs.grade }}
+  findings-count:
+    description: "Number of security findings detected"
+    value: ${{ steps.run-repolens.outputs.findings_count }}
+  cycles-count:
+    description: "Number of circular dependencies detected"
+    value: ${{ steps.run-repolens.outputs.cycles_count }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Run RepoLens audit
+      id: run-repolens
+      shell: bash
+      env:
+        PYTHONPATH: ${{ github.action_path }}/src
+        TARGET_PATH: ${{ inputs.path }}
+        FAIL_UNDER: ${{ inputs.fail-under }}
+        FAIL_ON_SECRETS: ${{ inputs.fail-on-secrets }}
+        FAIL_ON_CYCLES: ${{ inputs.fail-on-cycles }}
+        BASELINE_PATH: ${{ inputs.baseline }}
+        SARIF_FILE: ${{ inputs.sarif-file }}
+        HTML_FILE: ${{ inputs.html-file }}
+        WRITE_SUMMARY: ${{ inputs.summary }}
+      run: |
+        python -m repolens scan "$TARGET_PATH" --format json --output /tmp/repolens-result.json || true
+
+        python - <<'PY'
+        import json, os, sys
+        with open("/tmp/repolens-result.json", encoding="utf-8") as fh:
+            data = json.load(fh)
+        score = data["health"]["score"]
+        grade = data["health"]["grade"]
+        findings = len(data["security_findings"])
+        cycles = len(data.get("coupling", {}).get("cycles", []))
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+            out.write(f"score={score}\n")
+            out.write(f"grade={grade}\n")
+            out.write(f"findings_count={findings}\n")
+            out.write(f"cycles_count={cycles}\n")
+        print(f"RepoLens score={score}/100 ({grade}), findings={findings}, cycles={cycles}")
+        PY
+
+        if [ "$WRITE_SUMMARY" = "true" ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+          python -m repolens scan "$TARGET_PATH" --format markdown >> "$GITHUB_STEP_SUMMARY" || true
+        fi
+        if [ -n "$SARIF_FILE" ]; then
+          python -m repolens scan "$TARGET_PATH" --format sarif --output "$SARIF_FILE" || true
+        fi
+        if [ -n "$HTML_FILE" ]; then
+          python -m repolens scan "$TARGET_PATH" --format html --output "$HTML_FILE" || true
+        fi
+
+        GATE_ARGS=()
+        [ -n "$FAIL_UNDER" ] && GATE_ARGS+=(--fail-under "$FAIL_UNDER")
+        [ "$FAIL_ON_SECRETS" = "true" ] && GATE_ARGS+=(--fail-on-secrets)
+        [ "$FAIL_ON_CYCLES" = "true" ] && GATE_ARGS+=(--fail-on-cycles)
+        [ -n "$BASELINE_PATH" ] && GATE_ARGS+=(--baseline "$BASELINE_PATH" --no-regression)
+        python -m repolens scan "$TARGET_PATH" "${GATE_ARGS[@]}"
