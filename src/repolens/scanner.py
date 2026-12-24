@@ -9,6 +9,8 @@ from pathlib import Path
 
 from repolens.complexity import analyze_polyglot_file, analyze_python_file, build_dependency_graph
 from repolens.config import RepoLensConfig, load_config
+from repolens.coupling import analyze_coupling
+from repolens.duplication import detect_duplicates
 from repolens.health import evaluate_health
 from repolens.models import (
     FileMetrics,
@@ -375,6 +377,7 @@ def scan_repository(
     top_hotspots: int = 10,
     config: RepoLensConfig | None = None,
     only_files: set[str] | None = None,
+    detect_clones: bool = True,
 ) -> ScanResult:
     """Run full deterministic repository analysis."""
     root = Path(root_path).resolve()
@@ -413,6 +416,8 @@ def scan_repository(
         key=lambda fn: (-fn.cyclomatic_complexity, -fn.line_count, fn.file_path, fn.lineno),
     )
     dependencies = build_dependency_graph(files)
+    coupling = analyze_coupling(dependencies, files)
+    duplication = detect_duplicates(root, files) if detect_clones else None
     health = evaluate_health(
         root,
         files,
@@ -436,4 +441,6 @@ def scan_repository(
         dependencies=dependencies,
         health=health,
         tree=build_directory_tree(rel_paths),
+        coupling=coupling,
+        duplication=duplication,
     )

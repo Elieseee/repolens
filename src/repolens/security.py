@@ -99,6 +99,28 @@ _RULES: tuple[_Rule, ...] = (
         secret_group=1,
     ),
     _Rule(
+        rule_id="SEC007",
+        title="Database URI With Embedded Credentials",
+        severity="CRITICAL",
+        pattern=re.compile(
+            r"""(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis)"""
+            r"""://[^:\s/"']+:([^@\s/"']{4,})@"""  # repolens-ignore
+        ),
+        recommendation="Inject database credentials via env vars instead of embedding them.",
+        is_secret=True,
+        secret_group=1,
+    ),
+    _Rule(
+        rule_id="SEC008",
+        title="Hardcoded JWT Token",
+        severity="HIGH",
+        pattern=re.compile(
+            r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"
+        ),
+        recommendation="Remove hardcoded JWTs and obtain short-lived tokens dynamically.",
+        is_secret=True,
+    ),
+    _Rule(
         rule_id="SEC101",
         title="Dynamic Code Execution",
         severity="HIGH",
@@ -137,6 +159,42 @@ _RULES: tuple[_Rule, ...] = (
             r"\bdangerouslySetInnerHTML\b|\.innerHTML\s*="  # repolens-ignore
         ),
         recommendation="Prefer textContent or sanitize HTML with a trusted sanitizer library.",
+        is_secret=False,
+        code_only=True,
+    ),
+    _Rule(
+        rule_id="SEC105",
+        title="SQL String Interpolation",
+        severity="HIGH",
+        pattern=re.compile(
+            r"""\.(?:execute|query)\s*\(\s*f["']"""  # repolens-ignore
+            r"""\s*(?:SELECT|INSERT|UPDATE|DELETE)\b"""
+        ),
+        recommendation="Use parameterized queries or prepared statements instead of f-strings.",
+        is_secret=False,
+        code_only=True,
+    ),
+    _Rule(
+        rule_id="SEC106",
+        title="TLS Verification Disabled",
+        severity="MEDIUM",
+        pattern=re.compile(
+            r"\bverify\s*=\s*False\b|\brejectUnauthorized\s*:\s*false\b"  # repolens-ignore
+            r"|\bInsecureSkipVerify\s*:\s*true\b"  # repolens-ignore
+        ),
+        recommendation="Keep TLS certificate verification enabled in production connections.",
+        is_secret=False,
+        code_only=True,
+    ),
+    _Rule(
+        rule_id="SEC107",
+        title="Weak Cryptographic Hash",
+        severity="MEDIUM",
+        pattern=re.compile(
+            r"\bhashlib\.(?:md5|sha1)\s*\("  # repolens-ignore
+            r"|\bcreateHash\(\s*[\"'](?:md5|sha1)[\"']"  # repolens-ignore
+        ),
+        recommendation="Use SHA-256, SHA-3, or a password KDF (scrypt/argon2) instead.",
         is_secret=False,
         code_only=True,
     ),
@@ -205,7 +263,7 @@ def scan_file_security(content: str, rel_path: str, language: str) -> tuple[Secu
             if match is None:
                 continue
 
-            if rule.rule_id == "SEC005":
+            if rule.rule_id in ("SEC005", "SEC007"):
                 candidate = match.group(1)
                 if _is_placeholder(candidate):
                     continue

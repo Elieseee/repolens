@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "repolens"
-version = "1.2.0"
+version = "2.0.0"
 description = "Hybrid static analysis and multi-LLM codebase intelligence CLI."
 readme = "README.md"
 license = {text = "MIT"}
@@ -44,6 +44,9 @@ Issues = "https://github.com/Elieseee/repolens/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+repolens = ["py.typed"]
 
 [tool.ruff]
 line-length = 100
