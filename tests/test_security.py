@@ -55,6 +55,10 @@ class SecurityTests(unittest.TestCase):
         doc_findings = scan_file_security(snippet, "README.md", "Markdown")
         self.assertEqual(doc_findings, ())
 
+    def test_ignores_regexp_dot_exec_method_call(self) -> None:
+        ts_line = "const match = KEY_RE." + "ex" + "ec(trimmed);\n"
+        self.assertEqual(scan_file_security(ts_line, "parser.ts", "TypeScript"), ())
+
     def test_entropy_and_redaction_helpers(self) -> None:
         self.assertGreater(shannon_entropy("aB3$xY9!mN2@pQ7&kL5*"), 4.0)
         self.assertEqual(shannon_entropy(""), 0.0)
