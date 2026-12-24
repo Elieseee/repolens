@@ -8,6 +8,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from repolens.complexity import analyze_polyglot_file, analyze_python_file, build_dependency_graph
+from repolens.config import RepoLensConfig, load_config
 from repolens.health import evaluate_health
 from repolens.models import (
     FileMetrics,
@@ -41,6 +42,19 @@ DEFAULT_IGNORED_DIRS: frozenset[str] = frozenset(
         "coverage",
         ".idea",
         ".vscode",
+    }
+)
+
+DEFAULT_IGNORED_FILES: frozenset[str] = frozenset(
+    {
+        "package-lock.json",
+        "yarn.lock",
+        "pnpm-lock.yaml",
+        "poetry.lock",
+        "cargo.lock",
+        "uv.lock",
+        "composer.lock",
+        "gemfile.lock",
     }
 )
 
@@ -98,6 +112,7 @@ FILENAME_LANGUAGES: dict[str, str] = {
     "license": "Plain Text",
     ".gitignore": "Config",
     ".env.example": "Config",
+    ".repolens.toml": "TOML",
 }
 
 _HASH_COMMENTS = frozenset({"Python", "Shell", "PowerShell", "Ruby", "YAML", "TOML", "Dockerfile"})
@@ -171,6 +186,28 @@ def is_binary_file(path: Path) -> bool:
     return b"\x00" in chunk
 
 
+def _is_single_line_comment(stripped: str, language: str) -> bool:
+    if language in _HASH_COMMENTS and stripped.startswith("#"):
+        return True
+    if language in _SLASH_COMMENTS and stripped.startswith("//"):
+        return True
+    return language in _SQL_COMMENTS and stripped.startswith("--")
+
+
+def _block_comment_delimiter(stripped: str, language: str) -> str | None:
+    if language in _BLOCK_SLASH_COMMENTS and stripped.startswith("/*"):
+        return None if "*/" in stripped[2:] else "*/"
+    if language in _HTML_COMMENTS and stripped.startswith("<!--"):
+        return None if "-->" in stripped[4:] else "-->"
+    return None
+
+
+def _starts_single_line_block(stripped: str, language: str) -> bool:
+    if language in _BLOCK_SLASH_COMMENTS and stripped.startswith("/*"):
+        return True
+    return language in _HTML_COMMENTS and stripped.startswith("<!--")
+
+
 def count_lines(content: str, language: str) -> tuple[int, int, int, int]:
     """Return (total, code, comment, blank) line counts for a file."""
     lines = content.splitlines()
@@ -180,44 +217,23 @@ def count_lines(content: str, language: str) -> tuple[int, int, int, int]:
     code_lines = 0
     comment_lines = 0
     blank_lines = 0
-    in_block = False
-    block_end = ""
+    block_end: str | None = None
 
     for line in lines:
         stripped = line.strip()
         if not stripped:
             blank_lines += 1
-            continue
-
-        if in_block:
+        elif block_end is not None:
             comment_lines += 1
             if block_end in stripped:
-                in_block = False
-            continue
-
-        if language in _BLOCK_SLASH_COMMENTS and stripped.startswith("/*"):
+                block_end = None
+        elif _starts_single_line_block(stripped, language):
             comment_lines += 1
-            if "*/" not in stripped[2:]:
-                in_block = True
-                block_end = "*/"
-            continue
-
-        if language in _HTML_COMMENTS and stripped.startswith("<!--"):
+            block_end = _block_comment_delimiter(stripped, language)
+        elif _is_single_line_comment(stripped, language):
             comment_lines += 1
-            if "-->" not in stripped[4:]:
-                in_block = True
-                block_end = "-->"
-            continue
-
-        if (
-            (language in _HASH_COMMENTS and stripped.startswith("#"))
-            or (language in _SLASH_COMMENTS and stripped.startswith("//"))
-            or (language in _SQL_COMMENTS and stripped.startswith("--"))
-        ):
-            comment_lines += 1
-            continue
-
-        code_lines += 1
+        else:
+            code_lines += 1
 
     return len(lines), code_lines, comment_lines, blank_lines
 
@@ -245,10 +261,7 @@ def build_directory_tree(rel_paths: list[str], max_depth: int = 3, max_entries: 
     rendered: list[str] = []
 
     def render(current: dict[str, object], prefix: str) -> None:
-        items = sorted(
-            current.items(),
-            key=lambda kv: (0 if kv[1] else 1, kv[0].lower()),
-        )
+        items = sorted(current.items(), key=lambda kv: (0 if kv[1] else 1, kv[0].lower()))
         for index, (name, subtree) in enumerate(items):
             if len(rendered) >= max_entries:
                 rendered.append(f"{prefix}... (truncated)")
@@ -257,17 +270,111 @@ def build_directory_tree(rel_paths: list[str], max_depth: int = 3, max_entries: 
             connector = "`-- " if is_last else "|-- "
             rendered.append(f"{prefix}{connector}{name}")
             if isinstance(subtree, dict) and subtree:
-                extension = "    " if is_last else "|   "
-                render(subtree, prefix + extension)
+                render(subtree, prefix + ("    " if is_last else "|   "))
 
     render(tree, "")
     return "\n".join(rendered)
 
 
+def _iter_candidate_files(
+    root: Path,
+    patterns: list[tuple[bool, bool, str]],
+    only_files: set[str] | None,
+) -> list[tuple[Path, str]]:
+    candidates: list[tuple[Path, str]] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        rel_dir = Path(dirpath).relative_to(root)
+        dirnames[:] = [
+            d
+            for d in sorted(dirnames)
+            if d not in DEFAULT_IGNORED_DIRS
+            and not is_ignored(
+                (rel_dir / d).as_posix() if rel_dir != Path(".") else d, True, patterns
+            )
+        ]
+        for filename in sorted(filenames):
+            if filename.lower() in DEFAULT_IGNORED_FILES:
+                continue
+            file_path = Path(dirpath) / filename
+            rel_posix = file_path.relative_to(root).as_posix()
+            if only_files is not None and rel_posix not in only_files:
+                continue
+            if not is_ignored(rel_posix, False, patterns):
+                candidates.append((file_path, rel_posix))
+    return candidates
+
+
+def _analyze_single_file(
+    file_path: Path,
+    rel_posix: str,
+    max_file_bytes: int,
+    disabled_rules: frozenset[str],
+) -> tuple[FileMetrics, tuple[SecurityFinding, ...]] | None:
+    try:
+        size_bytes = file_path.stat().st_size
+    except OSError:
+        return None
+    if size_bytes > max_file_bytes or is_binary_file(file_path):
+        return None
+    try:
+        content = file_path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return None
+
+    language = detect_language(file_path)
+    total_l, code_l, comment_l, blank_l = count_lines(content, language)
+    if language == "Python":
+        functions, class_count, imports = analyze_python_file(content, rel_posix)
+    else:
+        functions, class_count, imports = analyze_polyglot_file(content, rel_posix, language)
+
+    findings = tuple(
+        f
+        for f in scan_file_security(content, rel_posix, language)
+        if f.rule_id not in disabled_rules
+    )
+    metrics = FileMetrics(
+        path=rel_posix,
+        language=language,
+        total_lines=total_l,
+        code_lines=code_l,
+        comment_lines=comment_l,
+        blank_lines=blank_l,
+        size_bytes=size_bytes,
+        functions=functions,
+        class_count=class_count,
+        imports=imports,
+    )
+    return metrics, findings
+
+
+def _build_language_summaries(
+    files: list[FileMetrics], total_code: int
+) -> tuple[LanguageSummary, ...]:
+    buckets: dict[str, list[FileMetrics]] = defaultdict(list)
+    for file in files:
+        buckets[file.language].append(file)
+    denom = max(1, total_code)
+    summaries = (
+        LanguageSummary(
+            language=lang,
+            files=len(items),
+            code_lines=sum(i.code_lines for i in items),
+            comment_lines=sum(i.comment_lines for i in items),
+            blank_lines=sum(i.blank_lines for i in items),
+            percentage=(sum(i.code_lines for i in items) / denom) * 100.0,
+        )
+        for lang, items in buckets.items()
+    )
+    return tuple(sorted(summaries, key=lambda item: (-item.code_lines, item.language)))
+
+
 def scan_repository(
     root_path: str | Path,
-    max_file_bytes: int = 2 * 1024 * 1024,
+    max_file_bytes: int | None = None,
     top_hotspots: int = 10,
+    config: RepoLensConfig | None = None,
+    only_files: set[str] | None = None,
 ) -> ScanResult:
     """Run full deterministic repository analysis."""
     root = Path(root_path).resolve()
@@ -276,115 +383,57 @@ def scan_repository(
     if not root.is_dir():
         raise NotADirectoryError(f"Path is not a directory: {root}")
 
-    patterns = load_gitignore_patterns(root)
+    active_cfg = load_config(root) if config is None else config
+    size_limit = active_cfg.max_file_bytes if max_file_bytes is None else max_file_bytes
+    patterns = load_gitignore_patterns(root) + [
+        (False, pat.endswith("/"), pat.strip("/")) for pat in active_cfg.exclude
+    ]
+
+    normalized_only = {p.replace("\\", "/") for p in only_files} if only_files is not None else None
+    candidates = _iter_candidate_files(root, patterns, normalized_only)
+
     files: list[FileMetrics] = []
     all_functions: list[FunctionMetric] = []
     all_findings: list[SecurityFinding] = []
     rel_paths: list[str] = []
 
-    for dirpath, dirnames, filenames in os.walk(root):
-        rel_dir = Path(dirpath).relative_to(root)
-        kept_dirs: list[str] = []
-        for dirname in sorted(dirnames):
-            if dirname in DEFAULT_IGNORED_DIRS:
-                continue
-            cand_rel = (rel_dir / dirname).as_posix() if rel_dir != Path(".") else dirname
-            if is_ignored(cand_rel, True, patterns):
-                continue
-            kept_dirs.append(dirname)
-        dirnames[:] = kept_dirs
+    for file_path, rel_posix in candidates:
+        analyzed = _analyze_single_file(file_path, rel_posix, size_limit, active_cfg.disabled_rules)
+        if analyzed is None:
+            continue
+        metrics, findings = analyzed
+        files.append(metrics)
+        all_functions.extend(metrics.functions)
+        all_findings.extend(findings)
+        rel_paths.append(rel_posix)
 
-        for filename in sorted(filenames):
-            file_path = Path(dirpath) / filename
-            rel_posix = file_path.relative_to(root).as_posix()
-            if is_ignored(rel_posix, False, patterns):
-                continue
-            try:
-                size_bytes = file_path.stat().st_size
-            except OSError:
-                continue
-            if size_bytes > max_file_bytes or is_binary_file(file_path):
-                continue
-
-            try:
-                content = file_path.read_text(encoding="utf-8", errors="ignore")
-            except OSError:
-                continue
-
-            language = detect_language(file_path)
-            total_l, code_l, comment_l, blank_l = count_lines(content, language)
-
-            if language == "Python":
-                functions, class_count, imports = analyze_python_file(content, rel_posix)
-            else:
-                functions, class_count, imports = analyze_polyglot_file(
-                    content, rel_posix, language
-                )
-
-            all_functions.extend(functions)
-            all_findings.extend(scan_file_security(content, rel_posix, language))
-            rel_paths.append(rel_posix)
-            files.append(
-                FileMetrics(
-                    path=rel_posix,
-                    language=language,
-                    total_lines=total_l,
-                    code_lines=code_l,
-                    comment_lines=comment_l,
-                    blank_lines=blank_l,
-                    size_bytes=size_bytes,
-                    functions=functions,
-                    class_count=class_count,
-                    imports=imports,
-                )
-            )
-
-    total_lines = sum(f.total_lines for f in files)
     total_code = sum(f.code_lines for f in files)
-    total_comment = sum(f.comment_lines for f in files)
-    total_blank = sum(f.blank_lines for f in files)
-
-    lang_buckets: dict[str, list[FileMetrics]] = defaultdict(list)
-    for file in files:
-        lang_buckets[file.language].append(file)
-
-    denom = max(1, total_code)
-    languages = sorted(
-        (
-            LanguageSummary(
-                language=lang,
-                files=len(items),
-                code_lines=sum(i.code_lines for i in items),
-                comment_lines=sum(i.comment_lines for i in items),
-                blank_lines=sum(i.blank_lines for i in items),
-                percentage=(sum(i.code_lines for i in items) / denom) * 100.0,
-            )
-            for lang, items in lang_buckets.items()
-        ),
-        key=lambda item: (-item.code_lines, item.language),
-    )
-
-    sorted_functions = sorted(
+    sorted_fns = sorted(
         all_functions,
         key=lambda fn: (-fn.cyclomatic_complexity, -fn.line_count, fn.file_path, fn.lineno),
     )
-    hotspots = tuple(sorted_functions[: max(0, top_hotspots)])
     dependencies = build_dependency_graph(files)
-    health = evaluate_health(root, files, sorted_functions, all_findings)
-    tree = build_directory_tree(rel_paths)
+    health = evaluate_health(
+        root,
+        files,
+        sorted_fns,
+        all_findings,
+        max_complexity=active_cfg.max_complexity,
+        max_function_lines=active_cfg.max_function_lines,
+    )
 
     return ScanResult(
         root=str(root),
         total_files=len(files),
-        total_lines=total_lines,
+        total_lines=sum(f.total_lines for f in files),
         total_code_lines=total_code,
-        total_comment_lines=total_comment,
-        total_blank_lines=total_blank,
-        languages=tuple(languages),
+        total_comment_lines=sum(f.comment_lines for f in files),
+        total_blank_lines=sum(f.blank_lines for f in files),
+        languages=_build_language_summaries(files, total_code),
         files=tuple(files),
-        hotspots=hotspots,
+        hotspots=tuple(sorted_fns[: max(0, top_hotspots)]),
         security_findings=tuple(all_findings),
         dependencies=dependencies,
         health=health,
-        tree=tree,
+        tree=build_directory_tree(rel_paths),
     )

@@ -70,6 +70,63 @@ def _read_excerpt(path: Path, limit: int = 1600) -> str:
     return content
 
 
+def _format_sections(result: ScanResult, instruction: str) -> list[str]:
+    sections: list[str] = [
+        f"## Task\n{instruction}",
+        (
+            "## Summary\n"
+            f"- Root: {Path(result.root).name}\n"
+            f"- Files: {result.total_files}\n"
+            f"- Code LOC: {result.total_code_lines}\n"
+            f"- Health Score: {result.health.score}/100 ({result.health.grade})"
+        ),
+        "## Directory Tree\n```text\n" + result.tree + "\n```",
+    ]
+    if result.languages:
+        lang_lines = [
+            f"- {lang.language}: {lang.files} files, {lang.code_lines} LOC ({lang.percentage:.1f}%)"
+            for lang in result.languages[:10]
+        ]
+        sections.append("## Languages\n" + "\n".join(lang_lines))
+    if result.health.checks:
+        check_lines = [
+            f"- {c.category}: {c.score:.1f}/{c.max_score:.0f} ({c.detail})"
+            for c in result.health.checks
+        ]
+        sections.append("## Health Checks\n" + "\n".join(check_lines))
+    if result.hotspots:
+        hs_lines = [
+            f"- {fn.file_path}:{fn.lineno} `{fn.name}` (CC={fn.cyclomatic_complexity}, "
+            f"{fn.line_count} lines, nesting={fn.max_nesting})"
+            for fn in result.hotspots[:10]
+        ]
+        sections.append("## Complexity Hotspots\n" + "\n".join(hs_lines))
+    if result.security_findings:
+        sec_lines = [
+            f"- [{f.severity}] {f.rule_id} {f.file_path}:{f.line} -- {f.title} ({f.snippet})"
+            for f in result.security_findings[:15]
+        ]
+        sections.append("## Security Findings (Redacted)\n" + "\n".join(sec_lines))
+    if result.dependencies:
+        dep_lines = [f"- {e.source} -> {e.target}" for e in result.dependencies[:40]]
+        sections.append("## Internal Dependencies\n" + "\n".join(dep_lines))
+    return sections
+
+
+def _collect_excerpts(root: Path, budget: int) -> list[str]:
+    blocks: list[str] = []
+    remaining = budget
+    for rel in _ENTRY_CANDIDATES:
+        if remaining < 200:
+            break
+        excerpt = _read_excerpt(root / rel, limit=min(1600, remaining))
+        if excerpt:
+            block = f"### {rel}\n```text\n{excerpt}\n```"
+            blocks.append(block)
+            remaining -= len(block)
+    return blocks
+
+
 def build_agent_context(result: ScanResult, task: str, max_chars: int = 24000) -> AgentPrompt:
     """Construct a deterministic, redacted prompt grounded in repository facts."""
     instruction = _TASK_INSTRUCTIONS.get(task)
@@ -82,66 +139,11 @@ def build_agent_context(result: ScanResult, task: str, max_chars: int = 24000) -
         "Base every statement strictly on the provided repository analysis. "
         "Do not invent files, metrics, or APIs that are not shown."
     )
-
-    sections: list[str] = [
-        f"## Task\n{instruction}",
-        (
-            "## Summary\n"
-            f"- Root: {Path(result.root).name}\n"
-            f"- Files: {result.total_files}\n"
-            f"- Code LOC: {result.total_code_lines}\n"
-            f"- Health Score: {result.health.score}/100 ({result.health.grade})"
-        ),
-        "## Directory Tree\n```text\n" + result.tree + "\n```",
-    ]
-
-    if result.languages:
-        lang_lines = [
-            f"- {lang.language}: {lang.files} files, {lang.code_lines} LOC ({lang.percentage:.1f}%)"
-            for lang in result.languages[:10]
-        ]
-        sections.append("## Languages\n" + "\n".join(lang_lines))
-
-    if result.health.checks:
-        check_lines = [
-            f"- {c.category}: {c.score:.1f}/{c.max_score:.0f} ({c.detail})"
-            for c in result.health.checks
-        ]
-        sections.append("## Health Checks\n" + "\n".join(check_lines))
-
-    if result.hotspots:
-        hs_lines = [
-            f"- {fn.file_path}:{fn.lineno} `{fn.name}` (CC={fn.cyclomatic_complexity}, "
-            f"{fn.line_count} lines, nesting={fn.max_nesting})"
-            for fn in result.hotspots[:10]
-        ]
-        sections.append("## Complexity Hotspots\n" + "\n".join(hs_lines))
-
-    if result.security_findings:
-        sec_lines = [
-            f"- [{f.severity}] {f.rule_id} {f.file_path}:{f.line} -- {f.title} ({f.snippet})"
-            for f in result.security_findings[:15]
-        ]
-        sections.append("## Security Findings (Redacted)\n" + "\n".join(sec_lines))
-
-    if result.dependencies:
-        dep_lines = [f"- {e.source} -> {e.target}" for e in result.dependencies[:40]]
-        sections.append("## Internal Dependencies\n" + "\n".join(dep_lines))
-
-    root = Path(result.root)
+    sections = _format_sections(result, instruction)
     budget = max(0, max_chars - sum(len(s) for s in sections))
-    excerpt_blocks: list[str] = []
-    for rel in _ENTRY_CANDIDATES:
-        if budget < 200:
-            break
-        excerpt = _read_excerpt(root / rel, limit=min(1600, budget))
-        if excerpt:
-            block = f"### {rel}\n```text\n{excerpt}\n```"
-            excerpt_blocks.append(block)
-            budget -= len(block)
-
-    if excerpt_blocks:
-        sections.append("## Key File Excerpts\n" + "\n\n".join(excerpt_blocks))
+    excerpts = _collect_excerpts(Path(result.root), budget)
+    if excerpts:
+        sections.append("## Key File Excerpts\n" + "\n\n".join(excerpts))
 
     user_prompt = "\n\n".join(sections)
     if len(user_prompt) > max_chars:
