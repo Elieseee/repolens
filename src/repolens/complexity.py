@@ -12,17 +12,13 @@ _POLYGLOT_LANGUAGES = frozenset(
     {"TypeScript", "JavaScript", "Go", "Rust", "Java", "C#", "C", "C++"}
 )
 
-_BRANCH_TOKEN_RE = re.compile(
-    r"\b(?:if|else\s+if|for|while|case|catch)\b|&&|\|\||\?(?!\?)"
-)
+_BRANCH_TOKEN_RE = re.compile(r"\b(?:if|else\s+if|for|while|case|catch)\b|&&|\|\||\?(?!\?)")
 
 _CLASS_RE = re.compile(r"\b(?:class|struct|interface|enum)\s+[A-Za-z_]\w*")
 
 _FUNC_PATTERNS: tuple[re.Pattern[str], ...] = (
     # JS/TS/Java/C#/C/C++ function declaration or method
-    re.compile(
-        r"^\s*(?:export\s+)?(?:async\s+)?(?:function\s+([A-Za-z_$]\w*)\s*\(([^)]*)\))"
-    ),
+    re.compile(r"^\s*(?:export\s+)?(?:async\s+)?(?:function\s+([A-Za-z_$]\w*)\s*\(([^)]*)\))"),
     # Go func
     re.compile(r"^\s*func\s+(?:\([^)]*\)\s+)?([A-Za-z_]\w*)\s*\(([^)]*)\)"),
     # Rust fn

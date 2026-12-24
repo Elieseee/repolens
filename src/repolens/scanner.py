@@ -222,9 +222,7 @@ def count_lines(content: str, language: str) -> tuple[int, int, int, int]:
     return len(lines), code_lines, comment_lines, blank_lines
 
 
-def build_directory_tree(
-    rel_paths: list[str], max_depth: int = 3, max_entries: int = 80
-) -> str:
+def build_directory_tree(rel_paths: list[str], max_depth: int = 3, max_entries: int = 80) -> str:
     """Build a compact sorted ASCII directory tree from relative POSIX paths."""
     if not rel_paths:
         return "(empty repository)"

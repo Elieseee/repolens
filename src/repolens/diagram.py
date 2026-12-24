@@ -31,9 +31,7 @@ def generate_mermaid(result: ScanResult, direction: str = "LR", max_nodes: int =
             node_degree[edge.source] += 1
             node_degree[edge.target] += 1
 
-        ranked_nodes = sorted(
-            node_degree.keys(), key=lambda p: (-node_degree[p], p)
-        )[:max_nodes]
+        ranked_nodes = sorted(node_degree.keys(), key=lambda p: (-node_degree[p], p))[:max_nodes]
         allowed = set(ranked_nodes)
 
         groups: dict[str, list[str]] = defaultdict(list)
