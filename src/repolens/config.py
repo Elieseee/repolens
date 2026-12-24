@@ -143,9 +143,7 @@ def load_config(root: Path) -> RepoLensConfig:
         return RepoLensConfig()
 
     fail_raw = section.get("fail_under")
-    fail_under = (
-        fail_raw if isinstance(fail_raw, int) and not isinstance(fail_raw, bool) else None
-    )
+    fail_under = fail_raw if isinstance(fail_raw, int) and not isinstance(fail_raw, bool) else None
     max_cc = max(1, _to_int(section.get("max_complexity"), 15))
     max_lines = max(10, _to_int(section.get("max_function_lines"), 80))
     max_bytes = max(1024, _to_int(section.get("max_file_bytes"), DEFAULT_MAX_FILE_BYTES))

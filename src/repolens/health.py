@@ -115,9 +115,7 @@ def _check_ci(lower_paths: set[str]) -> tuple[HealthCheck, str | None]:
     return check, rec
 
 
-def _check_hygiene(
-    rel_paths: list[str], lower_paths: set[str]
-) -> tuple[HealthCheck, list[str]]:
+def _check_hygiene(rel_paths: list[str], lower_paths: set[str]) -> tuple[HealthCheck, list[str]]:
     has_gitignore = ".gitignore" in lower_paths
     has_manifest = any(Path(p).name in _MANIFEST_NAMES for p in rel_paths)
     score = (5.0 if has_gitignore else 0.0) + (5.0 if has_manifest else 0.0)
@@ -172,9 +170,7 @@ def _check_security(findings: list[SecurityFinding]) -> tuple[HealthCheck, str |
     penalty = sum(penalties.get(f.severity, 0.0) for f in findings)
     score = max(0.0, 15.0 - penalty)
     detail = "0 findings detected" if not findings else f"{len(findings)} finding(s) detected"
-    rec = (
-        f"Resolve {len(findings)} security finding(s) reported by RepoLens." if findings else None
-    )
+    rec = f"Resolve {len(findings)} security finding(s) reported by RepoLens." if findings else None
     check = HealthCheck("Security Posture", "Secrets & Sinks", not findings, score, 15.0, detail)
     return check, rec
 

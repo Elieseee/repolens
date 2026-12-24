@@ -261,7 +261,7 @@ def format_html(result: ScanResult) -> str:
         '<html lang="en"><head><meta charset="utf-8"/>'
         '<meta name="viewport" content="width=device-width,initial-scale=1"/>'
         f"<title>RepoLens Audit — {repo_name}</title>"
-        f"<style>{_STYLE}</style></head><body><main class=\"container\">"
+        f'<style>{_STYLE}</style></head><body><main class="container">'
         '<header class="hero">'
         f'<div><div class="eyebrow">RepoLens v1.2.0 · Static Intelligence Report</div>'
         f"<h1>{repo_name}</h1>"
